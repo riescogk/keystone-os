@@ -35,6 +35,7 @@ interface FileInfo {
   reportType: ReportType;
   propertyName: string;
   propertyKey: string;
+  sourceWarnings?: string[];
 }
 
 interface AnnualRow {
@@ -56,6 +57,7 @@ interface AnnualReport {
   propertyName: string;
   years: string[];
   rows: AnnualRow[];
+  sourceFormat?: "yardi-standard-ysi";
 }
 
 interface T12Report {
@@ -370,6 +372,7 @@ if (
       reportType: extraction.reportType,
       propertyName,
       propertyKey,
+      sourceWarnings: extraction.sourceFormat === "yardi-standard-ysi" ? extraction.warnings : undefined,
     };
   }
 
@@ -1223,6 +1226,7 @@ async function readPdfAnnualReport(
     propertyName: extraction.propertyName,
     years: extraction.labels,
     rows: pdfRowsToAnnualRows(extraction),
+    sourceFormat: extraction.sourceFormat,
   };
 }
 
@@ -1246,6 +1250,9 @@ async function combineAnnualReports(
 
     reports.push(report);
   }
+
+  const onlyYardiYSI = reports.every(report => report.sourceFormat === "yardi-standard-ysi");
+  if (onlyYardiYSI) reports.sort((a,b) => Number(a.years[0]) - Number(b.years[0]));
 
   const propertyName =
     reports[0].propertyName;
@@ -1467,7 +1474,13 @@ async function combineAnnualReports(
       }
 
       if (!order.includes(mergeKey)) {
-        order.push(mergeKey);
+        // For the new YSI format, put newly appearing accounts before the next
+        // shared source row (usually a subtotal), rather than after Net Income.
+        const entries = reportEntries.get(report) ?? [];
+        const index = entries.findIndex(entry => entry.mergeKey === mergeKey);
+        const anchor = onlyYardiYSI ? entries.slice(index + 1).find(entry => order.includes(entry.mergeKey)) : undefined;
+        if (anchor) order.splice(order.indexOf(anchor.mergeKey), 0, mergeKey);
+        else order.push(mergeKey);
       }
     }
   }
@@ -2457,7 +2470,8 @@ async function createOutputWorkbook(
   budget: BudgetReport | null,
   annualized: AnnualizedReport | null,
   rows: MergedRow[],
-  mapping: InternalNumberMapping
+  mapping: InternalNumberMapping,
+  sourceWarnings: string[] = []
 ): Promise<{
   buffer: Buffer;
   unmatchedCount: number;
@@ -2805,6 +2819,14 @@ for (
 
 worksheet.getColumn(headers.length).width = 30;
 
+  if (sourceWarnings.length) {
+    const notes = workbook.addWorksheet("Source Warnings");
+    notes.addRow(["Source reconciliation warnings (original values preserved)"]).font = { bold: true };
+    for (const warning of sourceWarnings) notes.addRow([warning]);
+    notes.getColumn(1).width = 120;
+    notes.getColumn(1).alignment = { wrapText: true, vertical: "top" };
+  }
+
   const output = await workbook.xlsx.writeBuffer();
 
   return {
@@ -2896,6 +2918,8 @@ try {
       );
       continue;
     }
+
+    for (const warning of info.sourceWarnings ?? []) addFileWarning(file, warning, warnings);
 
     let group = groups.get(info.propertyKey);
 
@@ -3286,7 +3310,8 @@ if (annualized) {
     budget,
     annualized,
     rows,
-    mapping
+    mapping,
+    warnings.filter(warning => warning.includes(": Yardi YSI "))
   );
 
   const includedNameSet = new Set(includedFileNames);

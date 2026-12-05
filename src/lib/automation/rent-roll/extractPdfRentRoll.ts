@@ -1,4 +1,5 @@
 import { extractPdfText } from "@/lib/extraction/pdfTextExtractor";
+import { isYardiStandardRentRoll, parseYardiStandardRentRoll, type YardiRentDetail } from "../yardiStandardPdf";
 
 export interface PdfRentRollUnit {
   unit: string;
@@ -16,6 +17,7 @@ export interface PdfRentRollExtractionResult {
   units: PdfRentRollUnit[];
   warnings: string[];
   pageCount: number;
+  yardiDetails?: YardiRentDetail[];
 }
 
 interface ParsedUnit {
@@ -1498,6 +1500,11 @@ export async function extractPdfRentRoll(
     extraction.pages
       .join("\n")
       .toLowerCase();
+
+  // Standard Yardi Rent Roll, without lease-charge columns.
+  if (isYardiStandardRentRoll(extraction.pages)) {
+    return { ...parseYardiStandardRentRoll(extraction.pages), pageCount: extraction.pageCount };
+  }
 
   /*
    * FAMILY 1 — YARDI

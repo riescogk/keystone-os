@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import type { YardiRentDetail } from "../yardiStandardPdf";
 
 export interface ProcessRentRollOptions {
   chargeCodes: string[];
@@ -29,6 +30,7 @@ export interface ProcessPdfRentRollOptions {
   pageCount: number;
   units: Omit<RentRollUnit, "unitCategory">[];
   warnings: string[];
+  yardiDetails?: YardiRentDetail[];
 }
 
 interface CategoryDefinition {
@@ -1415,6 +1417,20 @@ export async function buildPdfRentRollWorkbook(
     options.asOfDate,
     options.pageCount
   );
+
+  if (options.yardiDetails) {
+    const source = outputWorkbook.getWorksheet("Original Source")!;
+    source.addRow([]);
+    source.addRow(["Yardi source detail (future applicants are reference-only)"]);
+    styleHeader(source.addRow(["Section", "Unit", "Sq Ft", "Tenant Name", "Actual Rent", "Actual Rent / Sq Ft", "Subsidy", "Tenant Deposit", "Other Deposit", "Misc", "Misc / Sq Ft", "Move In", "Lease Expiration", "Move Out", "Balance"]));
+    for (const r of options.yardiDetails) {
+      const row = source.addRow([r.section, r.unit, r.sqft, r.residentName, r.actualRent, r.actualRentPerSqft, r.subsidy, r.tenantDeposit, r.otherDeposit, r.misc, r.miscPerSqft, r.moveIn, r.leaseExpiration, r.moveOut, r.balance]);
+      for (const i of [5,6,7,8,9,10,11,15]) row.getCell(i).numFmt = "#,##0.00;[Red](#,##0.00)";
+    }
+    for (let i=3; i<=15; i++) source.getColumn(i).width = i === 4 ? 34 : 20;
+    source.addRow([]);
+    for (const warning of options.warnings) source.addRow(["Warning", warning]);
+  }
 
   const output =
     await outputWorkbook.xlsx.writeBuffer();

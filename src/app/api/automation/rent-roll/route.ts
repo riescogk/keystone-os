@@ -109,6 +109,7 @@ if (isPdf) {
     pageCount: extraction.pageCount,
     units: extraction.units,
     warnings: extraction.warnings,
+    yardiDetails: extraction.yardiDetails,
   });
 
   const encodedWarnings = encodeURIComponent(

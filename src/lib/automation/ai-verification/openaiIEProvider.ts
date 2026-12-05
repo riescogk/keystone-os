@@ -157,6 +157,7 @@ Goal: independently reconstruct the canonical Combined I&E table that should res
 
 SOURCE CLASSIFICATION
 - Classify each original property source as annual, separate_annual, t12, budget, annualized, or unknown.
+- For Yardi YSI Standard Income Statement with PERIOD TO DATE and YEAR TO DATE columns: take the YEAR TO DATE dollar amount only, not PTD or percentages. Classify Jan–Dec of the same year as annual. Preserve the printed signs and totals even if the line items do not reconcile; warn about the discrepancy rather than correcting it. Do not invent account codes.
 - All property sources should belong to one property. If names differ slightly, use the best property name supported by the documents and note meaningful uncertainty in warnings.
 
 CANONICAL PERIOD LABELS

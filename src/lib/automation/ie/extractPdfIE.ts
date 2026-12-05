@@ -1,4 +1,5 @@
 import { extractPdfText } from "@/lib/extraction/pdfTextExtractor";
+import { isYardiStandardIE, parseYardiStandardIE } from "../yardiStandardPdf";
 
 export type PdfIEReportType =
   | "annual"
@@ -27,6 +28,7 @@ export interface PdfIEExtractionResult {
   pageCount: number;
   warnings: string[];
   additionalReports?: PdfIEAdditionalReport[];
+  sourceFormat?: "yardi-standard-ysi";
 }
 
 function cleanLine(value: string): string {
@@ -1652,6 +1654,10 @@ export async function extractPdfIE(
     );
   }
 
+
+  if (isYardiStandardIE(extraction.pages)) {
+    return { ...parseYardiStandardIE(extraction.pages), pageCount: extraction.pageCount };
+  }
 
   /*
    * ============================================================
