@@ -393,6 +393,70 @@ function assignUnitCategories(units: RentRollUnit[]): void {
   }
 }
 
+// Condensed Excel export: explicit alternate heading, six-column unit table,
+// and an unlabeled totals row. Never route ordinary charge-code reports here.
+function findCondensedHeading(worksheet: ExcelJS.Worksheet): number | null {
+  for (let n = 1; n <= Math.min(10, worksheet.rowCount); n += 1) {
+    if (/current\s*\/\s*\/\s*vacant residents$/i.test(
+      getCellText(worksheet.getRow(n).getCell(1))
+    )) return n;
+  }
+  return null;
+}
+
+function extractCondensedUnits(
+  worksheet: ExcelJS.Worksheet,
+  heading: number
+): { units: RentRollUnit[]; warnings: string[] } {
+  const units: RentRollUnit[] = [];
+  const seen = new Set<string>();
+  const warnings = [
+    "Condensed rent roll: column D is treated as reported rent; resident names, market rent and charge codes are not supplied. Occupancy is inferred from numeric rent versus explicit Vacant. Unlabeled column E is excluded from rent and retained in Original Rent Roll.",
+  ];
+  let totalFound = false;
+  let extraTotal = 0;
+  for (let n = heading + 1; n <= worksheet.rowCount; n += 1) {
+    const row = worksheet.getRow(n);
+    const unit = getCellText(row.getCell(1));
+    const unitType = getCellText(row.getCell(2));
+    const sqft = numericCellValue(row.getCell(3));
+    const rent = numericCellValue(row.getCell(4));
+    const status = getCellText(row.getCell(4));
+    const extra = numericCellValue(row.getCell(5));
+    let hasExtraColumns = false;
+    for (let col = 7; col <= row.cellCount; col += 1) {
+      if (getCellText(row.getCell(col))) hasExtraColumns = true;
+    }
+    if (!unit && !unitType && !status && sqft === null && extra === null &&
+        !getCellText(row.getCell(6)) && !hasExtraColumns) continue;
+    if (hasExtraColumns) {
+      throw new Error(`Condensed rent roll: unexpected columns at row ${n}.`);
+    }
+    if (!unit && !unitType && sqft !== null && rent !== null && extra !== null && !totalFound) {
+      totalFound = true;
+      const actualSqft = units.reduce((sum, item) => sum + Number(item.sqft), 0);
+      const actualRent = units.reduce((sum, item) => sum + item.rentAmount, 0);
+      if (Math.abs(actualSqft - sqft) > 0.01 || Math.abs(actualRent - rent) > 0.01 || Math.abs(extraTotal - extra) > 0.01) {
+        throw new Error(`Condensed rent roll validation failed: source totals do not reconcile with extracted rows (sqft ${actualSqft}/${sqft}, rent ${actualRent}/${rent}, unlabeled amount ${extraTotal}/${extra}).`);
+      }
+      continue;
+    }
+    const vacant = /^vacant$/i.test(status);
+    if (totalFound || !isValidUnit(unit) || !unitType || sqft === null || sqft <= 0 ||
+        (!vacant && (rent === null || rent < 0)) ||
+        (getCellText(row.getCell(5)) !== "" && extra === null)) {
+      throw new Error(`Condensed rent roll: unsupported or incomplete data at row ${n}.`);
+    }
+    if (seen.has(unit.toLowerCase())) throw new Error(`Condensed rent roll: duplicate unit ${unit}.`);
+    seen.add(unit.toLowerCase());
+    extraTotal += extra ?? 0;
+    units.push({ unit, unitType, sqft, unitCategory: "", residentName: vacant ? "VACANT" : "", marketRent: null, chargeCode: "", rentAmount: vacant ? 0 : rent! });
+  }
+  if (!units.length || !totalFound) throw new Error("Condensed rent roll: unit rows or required totals row missing.");
+  assignUnitCategories(units);
+  return { units, warnings };
+}
+
 function extractUnits(
   worksheet: ExcelJS.Worksheet,
   chargeCodes: Set<string>
@@ -1467,11 +1531,15 @@ export async function processRentRoll(
   );
 }
 
-const { units, warnings } = isOneSiteRentRoll(sourceWorksheet)
+const oneSite = isOneSiteRentRoll(sourceWorksheet);
+const condensedHeading = oneSite ? null : findCondensedHeading(sourceWorksheet);
+const { units, warnings } = oneSite
   ? extractOneSiteUnits(sourceWorksheet, chargeCodes)
-  : extractUnits(sourceWorksheet, chargeCodes);
+  : condensedHeading !== null
+    ? extractCondensedUnits(sourceWorksheet, condensedHeading)
+    : extractUnits(sourceWorksheet, chargeCodes);
 
-  if (isOneSiteRentRoll(sourceWorksheet)) {
+  if (oneSite) {
   let expectedUnitCount: number | null = null;
 
   for (
