@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { confirmedPartialPeriodLabel, parsePartialPeriod } from "./partialPeriod";
 import {
   extractPdfIE,
   type PdfIEExtractionResult,
@@ -648,6 +649,18 @@ function findT12Label(
           worksheet.getRow(rowNumber).getCell(columnNumber)
         )
       );
+
+      const partial = confirmedPartialPeriodLabel(
+        text,
+        monthColumns.map(column => {
+          const value = rawCellValue(worksheet.getRow(headerRow).getCell(column));
+          // Excel dates are UTC; avoid shifting first-of-month dates in local time.
+          return value instanceof Date && !Number.isNaN(value.getTime())
+            ? { month: value.toLocaleString("en-US", { month: "short", timeZone: "UTC" }), year: String(value.getUTCFullYear()) }
+            : monthYearFromValue(value);
+        })
+      );
+      if (partial) return partial;
 
       const match = text.match(
         /Period\s*=\s*[A-Za-z]{3,9}\s+\d{4}\s*[-–]\s*([A-Za-z]{3,9})\s+(\d{4})/i
@@ -3335,7 +3348,9 @@ if (annualized) {
 
   if (!annual && t12) {
     warnings.push(
-      `${group.displayName}: no usable Annual Statement was included. A T12-only output was created.`
+      parsePartialPeriod(t12.label)
+        ? `${group.displayName}: partial operating period only (${t12.label}); reported totals preserved without annualization.`
+        : `${group.displayName}: no usable Annual Statement was included. A T12-only output was created.`
     );
   }
 
