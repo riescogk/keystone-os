@@ -1,3 +1,5 @@
+import { parsePartialPeriod } from "../ie/partialPeriod";
+
 const NULL_TOKENS = new Set(["", "-", "$-", "—", "–"]);
 
 export const CURRENCY_ABSOLUTE_TOLERANCE = 0.005;
@@ -170,6 +172,9 @@ export function normalizePeriodLabel(value: unknown): string | null {
   if (!normalized) {
     return null;
   }
+
+  const partial = parsePartialPeriod(normalized);
+  if (partial) return partial.label.toLowerCase();
 
   const t12Match = normalized.match(
     /\bt12\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[^0-9]*(\d{2,4})\b/i

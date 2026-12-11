@@ -162,6 +162,7 @@ SOURCE CLASSIFICATION
 
 CANONICAL PERIOD LABELS
 - Annual actual years: YYYY, for example 2024.
+- For monthly Total-column actual statements with an explicit period shorter than 12 months and matching consecutive monthly headers, use the exact range label Mon YYYY–Mon YYYY (example Jan 2026–Oct 2026), even if the title says Statement (12 months). Classify as unknown (partial actuals), include as a base actual source, preserve the printed Total, and never annualize. This does not apply to Budget, annualized, or PTD/YTD-only reports.
 - T12: format as T12 Mon 'YY using the ENDING month/year, for example T12 Oct '26.
 - Budget: format as YYYY Budget.
 - Annualized: use the concise report label supported by the source; for the known T8 format use T8 Annualized.
