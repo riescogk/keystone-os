@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { condensedCategoryLabels } from "./condensedCategories";
 import type { YardiRentDetail } from "../yardiStandardPdf";
 
 export interface ProcessRentRollOptions {
@@ -404,6 +405,14 @@ function findCondensedHeading(worksheet: ExcelJS.Worksheet): number | null {
   return null;
 }
 
+/** Detect the format from the original workbook, not from AI or output labels. */
+export async function isCondensedRentRollWorkbook(input: Uint8Array): Promise<boolean> {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(input as unknown as ExcelJS.Buffer);
+  const sheet = workbook.worksheets[0];
+  return !!sheet && !isOneSiteRentRoll(sheet) && findCondensedHeading(sheet) !== null;
+}
+
 function extractCondensedUnits(
   worksheet: ExcelJS.Worksheet,
   heading: number
@@ -453,7 +462,8 @@ function extractCondensedUnits(
     units.push({ unit, unitType, sqft, unitCategory: "", residentName: vacant ? "VACANT" : "", marketRent: null, chargeCode: "", rentAmount: vacant ? 0 : rent! });
   }
   if (!units.length || !totalFound) throw new Error("Condensed rent roll: unit rows or required totals row missing.");
-  assignUnitCategories(units);
+  const labels = condensedCategoryLabels(units);
+  units.forEach((unit, index) => { unit.unitCategory = labels[index]; });
   return { units, warnings };
 }
 

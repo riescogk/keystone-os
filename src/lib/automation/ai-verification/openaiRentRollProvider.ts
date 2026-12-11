@@ -152,6 +152,8 @@ The user will provide the allowed rent charge codes. Only those codes contribute
 
 For the Yardi standard Rent Roll ONLY (Current/Notice/Vacant Tenants, Actual Rent, Subsidy, Summary Groups, no lease-charge columns): use the printed Actual Rent directly, never add the Subsidy column, and use the generated charge label rent because the source does not provide charge codes. Market rent is null. If the source does not provide floorplans, assign unitType letters A, B, ... AA by ascending distinct square footage across current physical units; do not infer unit type from the unit identifier suffix. This exception does not apply to Rent Roll with Lease Charges or other formats.
 
+For condensed Excel reports with the explicit Current//Vacant Residents heading and six-column headerless detail: use column A as unit, B as the complete unit type, C as square footage, D as reported contract rent or Vacant. For Vacant use rentAmount zero and residentName VACANT. For occupied rows residentName is null. Market rent and charge codes are null; never infer them from columns E or F. Do not add column E to rent. Preserve the full unit type and distinguish unit types with different square footage.
+
 Former residents, applicants, future residents, historical charge rows, report totals, headers, and footers must not become extra units. A former/applicant row attached to a real unit must not replace the current unit/resident record.
 
 expectedUnitCount should come from a trustworthy source summary/count when the document provides one. Otherwise use null; do not merely copy units.length unless the document itself supports that count.

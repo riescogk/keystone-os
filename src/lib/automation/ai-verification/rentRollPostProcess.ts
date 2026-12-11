@@ -1,3 +1,4 @@
+import { condensedCategoryLabels } from "../rent-roll/condensedCategories";
 import type { RentRollVerificationDocument, RentRollVerificationUnit } from "./rentRollTypes";
 
 interface CategoryDefinition {
@@ -69,8 +70,13 @@ function excelColumnLabel(index: number): string {
  * present in the source document itself.
  */
 export function deriveRentRollCategoriesFromAI(
-  document: RentRollVerificationDocument
+  document: RentRollVerificationDocument,
+  condensed = false
 ): RentRollVerificationDocument {
+  if (condensed) {
+    const labels = condensedCategoryLabels(document.units);
+    return { ...document, units: document.units.map((unit, index) => ({ ...unit, unitCategory: labels[index] })) };
+  }
   const definitions = new Set<string>();
   for (const unit of document.units) {
     definitions.add(categoryDefinition(unit.unitType, unit.sqft).key);
