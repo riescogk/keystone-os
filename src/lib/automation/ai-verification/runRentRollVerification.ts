@@ -1,3 +1,4 @@
+import { isCondensedRentRollWorkbook } from "../rent-roll/processRentRoll";
 import { compareRentRollDocuments } from "./compare";
 import { AIVerificationError, verificationFailureState } from "./errors";
 import { createOpenAIRentRollVerificationProvider } from "./openaiRentRollProvider";
@@ -60,7 +61,9 @@ export async function runRentRollAIVerification(
       }),
     ]);
 
-    const aiDocument = deriveRentRollCategoriesFromAI(aiRawDocument);
+    const condensed = options.sourceFile.name.toLowerCase().endsWith(".xlsx")
+      && await isCondensedRentRollWorkbook(options.sourceFile.bytes);
+    const aiDocument = deriveRentRollCategoriesFromAI(aiRawDocument, condensed);
     const comparison = compareRentRollDocuments(keystoneDocument, aiDocument);
 
     return {

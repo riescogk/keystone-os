@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const fs=require('node:fs');
+const ts=require('typescript');
+require.extensions['.ts']=(mod,file)=>mod._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,file);
+const {condensedCategoryLabels}=require('../src/lib/automation/rent-roll/condensedCategories.ts');
+const {deriveRentRollCategoriesFromAI}=require('../src/lib/automation/ai-verification/rentRollPostProcess.ts');
+const units=[['dav0b1b',350],['dav0b1b',400],['dav0b1b',420],['dav0b1b',500],['dav0b1b',550],['dav1b1b',650],['dav1b1b',800],['dav2b1b',800],['davCOM',2400]].map(([unitType,sqft])=>({unitType,sqft}));
+test('nine distinct Davis identities, stable across row order',()=>{assert.deepEqual(condensedCategoryLabels(units),[...'ABCDEFGHI']);assert.deepEqual(condensedCategoryLabels([...units].reverse()),[...'IHGFEDCBA']);});
+test('AI category derivation uses condensed identity only when selected',()=>{const d={units};assert.deepEqual(deriveRentRollCategoriesFromAI(d,true).units.map(u=>u.unitCategory),[...'ABCDEFGHI']);assert.equal(new Set(deriveRentRollCategoriesFromAI(d).units.map(u=>u.unitCategory)).size,2);});
+test('identical plan and area combine; invalid identities fail',()=>{assert.deepEqual(condensedCategoryLabels([{unitType:'A1',sqft:350},{unitType:' a1 ',sqft:'350'}]),['A','A']);assert.throws(()=>condensedCategoryLabels([{unitType:'A1',sqft:null}]),/invalid/);});
