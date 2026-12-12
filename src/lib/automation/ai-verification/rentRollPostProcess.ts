@@ -7,6 +7,29 @@ interface CategoryDefinition {
 
 function categoryDefinition(unitType: string | null, sqft: number | string | null): CategoryDefinition {
   const normalized = (unitType ?? "").trim();
+
+  // Preserve both BD/BA and square footage for fraction-style floorplans
+  // (for example, 2/3.50). This is intentionally narrow so Davis identifiers
+  // such as dav0b1b continue through their existing category logic.
+  const fractionalBedBath = normalized.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+  const normalizedSqft = Number(String(sqft ?? "").replace(/,/g, "").trim());
+  if (
+    fractionalBedBath &&
+    sqft != null &&
+    Number.isFinite(normalizedSqft) &&
+    normalizedSqft > 0
+  ) {
+    const planIdentity = `${fractionalBedBath[1]}/${fractionalBedBath[2]}`;
+    return { key: `PLAN:${planIdentity}:${normalizedSqft}` };
+  }
+  // Preserve complete bed/bath floorplan identity (e.g. 1B1B versus T1B1B).
+  // DAV identifiers use a separate condensed categorization rule.
+  const bedBath = normalized.match(/^([A-Za-z]*)(\d+)B(\d+)B$/i);
+
+  if (bedBath && !/^dav$/i.test(bedBath[1])) {
+    const [, prefix, beds, baths] = bedBath;
+    return { key: `PLAN:${prefix.toUpperCase()}:${beds}:b${baths}` };
+  }
   const match = normalized.match(/([A-Za-z]+)(\d+)([A-Za-z]*)$/);
 
   if (match) {
@@ -87,7 +110,7 @@ export function deriveRentRollCategoriesFromAI(
 
   const units: RentRollVerificationUnit[] = document.units.map((unit) => ({
     ...unit,
-    unitCategory: categoryByKey.get(categoryDefinition(unit.unitType, unit.sqft).key) ?? null,
+    unitCategory: unit.unitCategory ?? categoryByKey.get(categoryDefinition(unit.unitType, unit.sqft).key) ?? null,
   }));
 
   return { ...document, units };

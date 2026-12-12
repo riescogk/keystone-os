@@ -1,5 +1,7 @@
 import ExcelJS from "exceljs";
 import { condensedCategoryLabels } from "./condensedCategories";
+import { directRentHeader, parseDirectRentRows, type DirectCell } from "./directRentExcel";
+import { genericRentHeader, parseGenericRentRows } from "./genericRentExcel";
 import type { YardiRentDetail } from "../yardiStandardPdf";
 
 export interface ProcessRentRollOptions {
@@ -273,6 +275,17 @@ function getCategoryDefinition(
 ): CategoryDefinition {
   const normalized = unitType.trim();
 
+  // These source types need both complete plan identity and area.
+  if (/^(?:dav(?:\d+b\d+b|com)|\d+\/\d+(?:\.\d+)?)$/i.test(normalized) && sqft != null && Number(sqft)>0) {
+    return { key: `PLAN:${normalized.toUpperCase()}:${Number(sqft)}:`, sqft };
+  }
+  // Preserve complete bed/bath floorplan identity (e.g. 1B1B versus T1B1B).
+  const bedBath = normalized.match(/^([A-Za-z]*)(\d+)B(\d+)B$/i);
+  if (bedBath) {
+    const [, prefix, beds, baths] = bedBath;
+    return { key: `PLAN:${prefix.toUpperCase()}:${beds}:b${baths}`, sqft };
+  }
+
   const match = normalized.match(/([A-Za-z]+)(\d+)([A-Za-z]*)$/);
 
   if (match) {
@@ -405,12 +418,21 @@ function findCondensedHeading(worksheet: ExcelJS.Worksheet): number | null {
   return null;
 }
 
+function directRows(sheet: ExcelJS.Worksheet, limit=sheet.rowCount): DirectCell[][] {
+  return Array.from({length:Math.min(sheet.rowCount,limit)},(_,i)=>Array.from({length:sheet.columnCount},(_,j)=>{
+    const cell=sheet.getRow(i+1).getCell(j+1);
+    const v=cell.value;
+    if(v instanceof Date || typeof v==='number' || typeof v==='string' || typeof v==='boolean' || v==null)return v;
+    if(typeof v==='object' && 'result' in v){const result=v.result;if(result instanceof Date || typeof result==='number' || typeof result==='string' || typeof result==='boolean')return result;return getCellText(cell) || '[uncached formula]';}
+    return getCellText(cell);
+  }));
+}
 /** Detect the format from the original workbook, not from AI or output labels. */
 export async function isCondensedRentRollWorkbook(input: Uint8Array): Promise<boolean> {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(input as unknown as ExcelJS.Buffer);
   const sheet = workbook.worksheets[0];
-  return !!sheet && !isOneSiteRentRoll(sheet) && findCondensedHeading(sheet) !== null;
+  return !!sheet && (directRentHeader(directRows(sheet,21)) !== null || (!isOneSiteRentRoll(sheet) && findCondensedHeading(sheet) !== null));
 }
 
 function extractCondensedUnits(
@@ -1541,13 +1563,20 @@ export async function processRentRoll(
   );
 }
 
-const oneSite = isOneSiteRentRoll(sourceWorksheet);
+const directHeader = directRentHeader(directRows(sourceWorksheet,21));
+const direct = directHeader ? parseDirectRentRows(directRows(sourceWorksheet)) : null;
+if (direct) { const labels=condensedCategoryLabels(direct.units); direct.units.forEach((u,i)=>{u.unitCategory=labels[i];}); }
+const oneSite = !direct && isOneSiteRentRoll(sourceWorksheet);
 const condensedHeading = oneSite ? null : findCondensedHeading(sourceWorksheet);
-const { units, warnings } = oneSite
+// Existing recognized formats retain priority. Generic tables must explicitly identify unit, status and rent.
+const legacyHeading = Array.from({length:Math.min(sourceWorksheet.rowCount,30)},(_,i)=>getCellText(sourceWorksheet.getRow(i+1).getCell(1))).some(v=>/current\/notice\/vacant residents/i.test(v));
+const generic = !direct && !oneSite && condensedHeading === null && !legacyHeading && genericRentHeader(directRows(sourceWorksheet,21)) ? parseGenericRentRows(directRows(sourceWorksheet)) : null;
+if(generic){const known=generic.units.filter(u=>u.unitType&&u.sqft!==null);const labels=condensedCategoryLabels(known);known.forEach((u,i)=>{u.unitCategory=labels[i];});}
+const { units, warnings } = direct ?? generic ?? (oneSite
   ? extractOneSiteUnits(sourceWorksheet, chargeCodes)
   : condensedHeading !== null
     ? extractCondensedUnits(sourceWorksheet, condensedHeading)
-    : extractUnits(sourceWorksheet, chargeCodes);
+    : extractUnits(sourceWorksheet, chargeCodes));
 
   if (oneSite) {
   let expectedUnitCount: number | null = null;
@@ -1647,6 +1676,7 @@ createOriginalRentRollSheet(
   outputWorkbook,
   sourceWorksheet
 );
+if(generic){const summary=outputWorkbook.getWorksheet('Summary')!;summary.addRow([]);for(const warning of generic.warnings)summary.addRow(['WARNING',warning]);}
 
 
   const output = await outputWorkbook.xlsx.writeBuffer();
