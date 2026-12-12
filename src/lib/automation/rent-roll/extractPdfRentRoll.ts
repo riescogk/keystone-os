@@ -1,4 +1,6 @@
 import { extractPdfText } from "@/lib/extraction/pdfTextExtractor";
+import { extractPositionedOneSitePdf } from "./positionedOneSitePdf";
+import { extractAdditionalPdf } from "./additionalPdfReader";
 import { isYardiStandardRentRoll, parseYardiStandardRentRoll, type YardiRentDetail } from "../yardiStandardPdf";
 
 export interface PdfRentRollUnit {
@@ -1501,6 +1503,10 @@ export async function extractPdfRentRoll(
       .join("\n")
       .toLowerCase();
 
+  // Explicitly detected additional PDF tables; all existing paths stay in place.
+  const additional = await extractAdditionalPdf(input, documentText);
+  if (additional) return additional;
+
   // Standard Yardi Rent Roll, without lease-charge columns.
   if (isYardiStandardRentRoll(extraction.pages)) {
     return { ...parseYardiStandardRentRoll(extraction.pages), pageCount: extraction.pageCount };
@@ -1568,6 +1574,13 @@ export async function extractPdfRentRoll(
     documentText.includes("onesite rents") &&
     documentText.includes("rent roll detail")
   ) {
+    // The positioned parser is isolated to the matching landscape bed/bath layout.
+    // Other OneSite reports retain the legacy parser.
+    if (/\d+B\d+B/i.test(documentText)) {
+      const positioned = await extractPositionedOneSitePdf(input, chargeCodes);
+      if (positioned) return positioned;
+    }
+
     const metadata =
       detectOneSiteMetadata(
         extraction.pages
