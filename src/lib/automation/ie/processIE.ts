@@ -58,7 +58,7 @@ interface AnnualReport {
   propertyName: string;
   years: string[];
   rows: AnnualRow[];
-  sourceFormat?: "yardi-standard-ysi";
+  sourceFormat?: PdfIEExtractionResult["sourceFormat"];
 }
 
 interface T12Report {
@@ -1265,7 +1265,9 @@ async function combineAnnualReports(
   }
 
   const onlyYardiYSI = reports.every(report => report.sourceFormat === "yardi-standard-ysi");
-  if (onlyYardiYSI) reports.sort((a,b) => Number(a.years[0]) - Number(b.years[0]));
+  const onlyQuickBooksCMYTD = reports.every(report => report.sourceFormat === "quickbooks-cm-ytd");
+  const preserveSourceOrder = onlyYardiYSI || onlyQuickBooksCMYTD;
+  if (preserveSourceOrder) reports.sort((a,b) => Number(a.years[0]) - Number(b.years[0]));
 
   const propertyName =
     reports[0].propertyName;
@@ -1487,11 +1489,11 @@ async function combineAnnualReports(
       }
 
       if (!order.includes(mergeKey)) {
-        // For the new YSI format, put newly appearing accounts before the next
+        // For positioned source formats, put newly appearing accounts before the next
         // shared source row (usually a subtotal), rather than after Net Income.
         const entries = reportEntries.get(report) ?? [];
         const index = entries.findIndex(entry => entry.mergeKey === mergeKey);
-        const anchor = onlyYardiYSI ? entries.slice(index + 1).find(entry => order.includes(entry.mergeKey)) : undefined;
+        const anchor = preserveSourceOrder ? entries.slice(index + 1).find(entry => order.includes(entry.mergeKey)) : undefined;
         if (anchor) order.splice(order.indexOf(anchor.mergeKey), 0, mergeKey);
         else order.push(mergeKey);
       }
@@ -2351,6 +2353,7 @@ function isSummaryLine(lineItem: string): boolean {
   const normalized = cleanText(lineItem).toLocaleLowerCase();
 
   return (
+    normalized === "gross profit" ||
     normalized === "total" ||
     normalized.startsWith("total ") ||
     normalized === "net" ||
