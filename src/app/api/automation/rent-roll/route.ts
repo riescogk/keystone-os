@@ -110,6 +110,7 @@ if (isPdf) {
     units: extraction.units,
     warnings: extraction.warnings,
     yardiDetails: extraction.yardiDetails,
+    preserveExactFloorplans: extraction.preserveExactFloorplans,
   });
 
   const encodedWarnings = encodeURIComponent(

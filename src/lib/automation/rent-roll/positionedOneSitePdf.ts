@@ -1,8 +1,9 @@
 import { getDocumentProxy } from 'unpdf';
 import { parsePositionedOneSite, type PositionedPage } from './positionedOneSite';
+import { parsePositionedNumericOneSite } from './positionedNumericOneSite';
 
 /** Use the same PDF.js engine already supplied by unpdf, but retain column positions. */
-export async function extractPositionedOneSitePdf(input: Buffer, chargeCodes: ReadonlySet<string>) {
+export async function extractPositionedOneSitePdf(input: Buffer, chargeCodes: ReadonlySet<string>, allowBedBath = true) {
   const pdf = await getDocumentProxy(new Uint8Array(input));
   try {
     const pages: PositionedPage[] = [];
@@ -18,8 +19,11 @@ export async function extractPositionedOneSitePdf(input: Buffer, chargeCodes: Re
       }
       pages.push({ width: viewport.width, height: viewport.height, items });
     }
-    return parsePositionedOneSite(pages, chargeCodes);
+    const numeric = parsePositionedNumericOneSite(pages, chargeCodes);
+    if (numeric) return numeric;
+    return allowBedBath ? parsePositionedOneSite(pages, chargeCodes) : null;
   } finally {
     await pdf.destroy();
   }
 }
+

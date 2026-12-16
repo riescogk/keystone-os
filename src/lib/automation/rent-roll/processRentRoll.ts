@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { condensedCategoryLabels } from "./condensedCategories";
+import { exactOneSiteCategoryLabels } from "./positionedNumericOneSite";
 import { directRentHeader, parseDirectRentRows, type DirectCell } from "./directRentExcel";
 import { genericRentHeader, parseGenericRentRows } from "./genericRentExcel";
 import type { YardiRentDetail } from "../yardiStandardPdf";
@@ -34,6 +35,7 @@ export interface ProcessPdfRentRollOptions {
   units: Omit<RentRollUnit, "unitCategory">[];
   warnings: string[];
   yardiDetails?: YardiRentDetail[];
+  preserveExactFloorplans?: boolean;
 }
 
 interface CategoryDefinition {
@@ -1248,7 +1250,8 @@ function createPdfSummarySheet(
   workbook: ExcelJS.Workbook,
   units: RentRollUnit[],
   propertyName: string,
-  asOfDate: string
+  asOfDate: string,
+  preserveExactFloorplans = false
 ): void {
   const worksheet = workbook.addWorksheet("Summary");
 
@@ -1276,6 +1279,8 @@ function createPdfSummarySheet(
   styleHeader(header);
 
   const summaries = buildCategorySummary(units);
+  // Exact labels follow A..Z, AA..AZ, not lexicographic A, AA, AB...
+  if (preserveExactFloorplans) summaries.sort((a,b) => a.category.length-b.category.length || a.category.localeCompare(b.category));
 
   for (const summary of summaries) {
     worksheet.addRow([
@@ -1480,10 +1485,14 @@ export async function buildPdfRentRollWorkbook(
     );
   }
 
-  /*
-   * Use the exact same category logic as the Excel workflow.
-   */
-  assignUnitCategories(units);
+  // This OneSite layout has meaningful complete floorplan identifiers,
+  // including distinct plans with equal SQFT. Leave all other paths unchanged.
+  if (options.preserveExactFloorplans) {
+    const labels = exactOneSiteCategoryLabels(units);
+    units.forEach((unit, index) => { unit.unitCategory = labels[index]; });
+  } else {
+    assignUnitCategories(units);
+  }
 
   const outputWorkbook = new ExcelJS.Workbook();
 
@@ -1498,7 +1507,8 @@ export async function buildPdfRentRollWorkbook(
     outputWorkbook,
     units,
     options.propertyName,
-    options.asOfDate
+    options.asOfDate,
+    options.preserveExactFloorplans
   );
 
   createCleanRentRollSheet(

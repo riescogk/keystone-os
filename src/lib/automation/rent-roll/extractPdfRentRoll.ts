@@ -20,6 +20,7 @@ export interface PdfRentRollExtractionResult {
   warnings: string[];
   pageCount: number;
   yardiDetails?: YardiRentDetail[];
+  preserveExactFloorplans?: boolean;
 }
 
 interface ParsedUnit {
@@ -1574,12 +1575,12 @@ export async function extractPdfRentRoll(
     documentText.includes("onesite rents") &&
     documentText.includes("rent roll detail")
   ) {
-    // The positioned parser is isolated to the matching landscape bed/bath layout.
-    // Other OneSite reports retain the legacy parser.
-    if (/\d+B\d+B/i.test(documentText)) {
-      const positioned = await extractPositionedOneSitePdf(input, chargeCodes);
-      if (positioned) return positioned;
-    }
+    // Match the supported layouts by column positions rather than assuming
+    // every OneSite report has bed/bath codes. Preserve the old bed/bath gate.
+    const positioned = await extractPositionedOneSitePdf(
+      input, chargeCodes, /\d+B\d+B/i.test(documentText)
+    );
+    if (positioned) return positioned;
 
     const metadata =
       detectOneSiteMetadata(
