@@ -1,3 +1,5 @@
+import { getDocumentProxy } from "unpdf";
+import { isQuickBooksCMYTD, parseQuickBooksCMYTD, type QuickBooksCMYTDPage } from "./positionedQuickBooksCMYTD";
 import { extractPdfText } from "@/lib/extraction/pdfTextExtractor";
 import { isYardiStandardIE, parseYardiStandardIE } from "../yardiStandardPdf";
 
@@ -28,7 +30,7 @@ export interface PdfIEExtractionResult {
   pageCount: number;
   warnings: string[];
   additionalReports?: PdfIEAdditionalReport[];
-  sourceFormat?: "yardi-standard-ysi";
+  sourceFormat?: "yardi-standard-ysi" | "quickbooks-cm-ytd";
 }
 
 function cleanLine(value: string): string {
@@ -1655,6 +1657,28 @@ export async function extractPdfIE(
   }
 
 
+  if (isQuickBooksCMYTD(extraction.pages)) {
+    const pdf = await getDocumentProxy(new Uint8Array(input));
+    try {
+      const pages: QuickBooksCMYTDPage[] = [];
+      for (let number = 1; number <= pdf.numPages; number++) {
+        const page = await pdf.getPage(number);
+        const viewport = page.getViewport({ scale: 1 });
+        const content = await page.getTextContent();
+        const items: QuickBooksCMYTDPage["items"] = [];
+        for (const item of content.items) {
+          if (!("str" in item) || !item.str.trim()) continue;
+          const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+          items.push({ text: item.str, x, y });
+        }
+        pages.push({ items });
+      }
+      return parseQuickBooksCMYTD(pages);
+    } finally {
+      await pdf.destroy();
+    }
+  }
+
   if (isYardiStandardIE(extraction.pages)) {
     return { ...parseYardiStandardIE(extraction.pages), pageCount: extraction.pageCount };
   }
@@ -2061,3 +2085,4 @@ throw new Error(
   "This PDF I&E format is not supported yet."
 );
 }
+
