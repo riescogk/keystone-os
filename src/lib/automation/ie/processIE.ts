@@ -230,17 +230,17 @@ function monthYearFromValue(
   value: unknown
 ): { month: string; year: string } | null {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    const month = value.toLocaleString("en-US", { month: "short" });
+    const month = value.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
     return {
       month,
-      year: String(value.getFullYear()),
+      year: String(value.getUTCFullYear()),
     };
   }
 
   const text = cleanText(value);
 
   const match = text.match(
-    /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{2,4})\b/i
+    /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)[\s./-]+['’]?(\d{2}|\d{4})\b/i
   );
 
   if (!match) {
@@ -635,59 +635,39 @@ function findT12Label(
   headerRow: number,
   monthColumns: number[]
 ): string {
-  const maxRow = Math.min(headerRow, 15);
-  const maxColumn = Math.min(worksheet.columnCount, 5);
+  const months = monthColumns.map(column =>
+    monthYearFromValue(rawCellValue(worksheet.getRow(headerRow).getCell(column)))
+  );
+  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const indices = months.map(m => m ? Number(m.year) * 12 + names.indexOf(m.month) : NaN);
+  if (indices.some((value, index) => value !== indices[0] + index)) {
+    throw new Error("Monthly headers must be readable and consecutive. Check for missing or duplicate months.");
+  }
 
-  for (let rowNumber = 1; rowNumber <= maxRow; rowNumber += 1) {
-    for (
-      let columnNumber = 1;
-      columnNumber <= maxColumn;
-      columnNumber += 1
-    ) {
-      const text = cleanText(
-        rawCellValue(
-          worksheet.getRow(rowNumber).getCell(columnNumber)
-        )
-      );
+  const last = months[months.length - 1];
+  const first = months[0];
+  if (!first || !last) throw new Error("Missing monthly headers.");
 
-      const partial = confirmedPartialPeriodLabel(
-        text,
-        monthColumns.map(column => {
-          const value = rawCellValue(worksheet.getRow(headerRow).getCell(column));
-          // Excel dates are UTC; avoid shifting first-of-month dates in local time.
-          return value instanceof Date && !Number.isNaN(value.getTime())
-            ? { month: value.toLocaleString("en-US", { month: "short", timeZone: "UTC" }), year: String(value.getUTCFullYear()) }
-            : monthYearFromValue(value);
-        })
-      );
+  for (let row = 1; row < headerRow; row++) {
+    for (let col = 1; col <= Math.min(worksheet.columnCount, 5); col++) {
+      const text = cleanText(rawCellValue(worksheet.getRow(row).getCell(col)));
+      const partial = confirmedPartialPeriodLabel(text, months);
       if (partial) return partial;
 
-      const match = text.match(
-        /Period\s*=\s*[A-Za-z]{3,9}\s+\d{4}\s*[-–]\s*([A-Za-z]{3,9})\s+(\d{4})/i
-      );
-
-      if (match) {
-        const month =
-          match[1].charAt(0).toUpperCase() +
-          match[1].slice(1, 3).toLowerCase();
-
-        return `T12 ${month} '${match[2].slice(-2)}`;
+      const period = parsePeriod(text.replace(/—/g, "-"));
+      if (period && (
+        period.startYear !== first.year || period.endYear !== last.year ||
+        period.startMonth.slice(0, 3).toLowerCase() !== first.month.toLowerCase() ||
+        period.endMonth.slice(0, 3).toLowerCase() !== last.month.toLowerCase()
+      )) {
+        throw new Error("The printed period does not match the monthly headers.");
       }
     }
   }
-
-  const lastMonthColumn = Math.max(...monthColumns);
-  const lastMonthValue = rawCellValue(
-    worksheet.getRow(headerRow).getCell(lastMonthColumn)
-  );
-
-  const parsed = monthYearFromValue(lastMonthValue);
-
-  if (parsed) {
-    return `T12 ${parsed.month} '${parsed.year.slice(-2)}`;
+  if (months.length !== 12) {
+    throw new Error("Expected 12 monthly columns or an explicit matching partial period.");
   }
-
-  return "T12";
+  return `T12 ${last.month} '${last.year.slice(-2)}`;
 }
 
 function readT12Rows(
