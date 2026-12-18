@@ -11,6 +11,8 @@ const hash = (v) => createHash("sha256").update(v).digest("hex");
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
+    "likely-only": { type: "boolean" },
+    "all-folders": { type: "boolean" },
     fresh: { type: "boolean" },
     codes: { type: "string" },
     help: { type: "boolean" },
@@ -18,7 +20,7 @@ const { values, positionals } = parseArgs({
 });
 if (values.help || positionals.length > 1) {
   console.log(
-    'npm run discovery -- "LOCAL_FOLDER" [--fresh] [--codes rent,erent,subrent]',
+    'npm run discovery -- "LOCAL_FOLDER" [--likely-only] [--all-folders] [--fresh] [--codes rent,erent,subrent]',
   );
   process.exit(values.help ? 0 : 1);
 }
@@ -42,7 +44,6 @@ const sorted = (dir) =>
 function revision() {
   const h = createHash("sha256");
   for (const p of [
-    "tools/discovery",
     "src/lib/automation/ie",
     "src/lib/automation/rent-roll",
     "src/lib/automation/ie/reference",
@@ -52,38 +53,78 @@ function revision() {
       if (/\.(ts|mjs|xlsx)$/.test(f)) h.update(fs.readFileSync(f));
   }
   for (const f of [
+    "tools/discovery/analyze.mjs",
     "package-lock.json",
     "src/lib/automation/yardiStandardPdf.ts",
   ])
     h.update(fs.readFileSync(f));
   return h.digest("hex");
 }
+// Original CLI hashed the entire tool directory. Accept LF/CRLF checkpoints
+// only for the corresponding unchanged parser build.
+const legacyKeys = new Map([
+  [
+    "e63c4decd022fd0c850b3633364801f44ce032a2ef5cf507a455e1c63d39bd84",
+    "54b9457b7a4ba24c0577636bc5336f5701949ff5a02e202b753ad48d64d66eaa",
+  ],
+  [
+    "f4f19c3eb4c77330f35b79025851cbd1f6946688191f1bb3a9a35a5f126c1c01",
+    "96016dc5210a7383ef74b5f2025309e5144aaab2e58b5989320d9efaf2536569",
+  ],
+]);
+const allFolders = values["all-folders"] === true;
+const likelyOnly = values["likely-only"] === true;
+function likelyReport(name) {
+  const stem = path
+    .parse(name)
+    .name.toLowerCase()
+    .replace(/[^a-z0-9&]+/g, " ");
+  return /rent\s*roll|\b(rr\d*|tt?\s*12|trailing\s*(twelve|12)|i\s*&?\s*e|p\s*&?\s*l|ytd|noi|budget|financials?|income|expenses?|op\s*(stmt|statement)|operating\s*(stmt|statement)|statement of operations|annual statement|profit (and |& )?loss|cash flow)\b/.test(
+    stem,
+  );
+}
 function inventory(root) {
   const jobs = [],
-    stack = [root];
+    stack = [{ dir: root, included: allFolders }];
+  let clients = 0;
   let ignored = 0,
     unreadable = 0;
   while (stack.length) {
-    const dir = stack.pop();
+    const { dir, included } = stack.pop();
+    const isClient = path.basename(dir).toLowerCase() === "client";
+    if (isClient) clients++;
+    const inScope = included || isClient;
     let paths;
     try {
-      paths = sorted(dir);
+      paths = fs
+        .readdirSync(dir, { withFileTypes: true })
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     } catch {
       unreadable++;
       continue;
     }
-    for (const file of paths) {
+    for (const entry of paths) {
       try {
-        const st = fs.lstatSync(file);
-        if (st.isSymbolicLink() || path.basename(file).startsWith("~$")) {
+        if (entry.isSymbolicLink() || entry.name.startsWith("~$")) {
           ignored++;
           continue;
         }
-        if (st.isDirectory()) {
-          stack.push(file);
+        const file = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          stack.push({ dir: file, included: inScope });
           continue;
         }
-        if (!st.isFile() || !/\.(xlsx|pdf|xls|xlsm|xlsb|csv)$/i.test(file)) {
+        if (
+          !inScope ||
+          !entry.isFile() ||
+          (likelyOnly && !likelyReport(entry.name)) ||
+          !/\.(xlsx|pdf|xls|xlsm|xlsb|csv)$/i.test(entry.name)
+        ) {
+          ignored++;
+          continue;
+        }
+        const st = fs.lstatSync(file);
+        if (!st.isFile()) {
           ignored++;
           continue;
         }
@@ -104,7 +145,7 @@ function inventory(root) {
       }
     }
   }
-  return { jobs, ignored, unreadable };
+  return { jobs, ignored, unreadable, clients };
 }
 let worker;
 async function stop() {
@@ -213,6 +254,14 @@ async function report(dir, records, ignored, unreadable, index) {
     "Summary",
     ["Metric", "Value"],
     [
+      [
+        "Folder scope",
+        allFolders ? "All folders" : "Client folders and descendants",
+      ],
+      [
+        "Filename filter",
+        likelyOnly ? "Likely reports only" : "All candidate names",
+      ],
       ["Candidate files", records.length],
       ["Other entries ignored", ignored],
       ["Inaccessible entries", unreadable],
@@ -318,8 +367,23 @@ async function main() {
     inside(process.cwd(), fs.realpathSync(dir))
   )
     throw Error();
-  console.log("Inventorying local files...");
-  const { jobs, ignored, unreadable } = inventory(root);
+  console.log(
+    allFolders
+      ? "Inventorying all folders..."
+      : "Finding Client folders and their subfolders...",
+  );
+  if (likelyOnly)
+    console.log("Filename filter enabled. Unusual report names may be missed.");
+  const { jobs, ignored, unreadable, clients } = inventory(root);
+  if (!allFolders) {
+    console.log(clients, "Client folders found.");
+    if (!clients) {
+      console.log(
+        "No Client folders found. Check the selected path. No documents opened.",
+      );
+      return;
+    }
+  }
   console.log(
     jobs.length,
     "candidates,",
@@ -340,7 +404,8 @@ async function main() {
     for (const line of fs.readFileSync(journal, "utf8").split("\n")) {
       try {
         const row = JSON.parse(line);
-        if (row.rev === rev) cache.set(row.key, row);
+        if (row.rev === rev || (row.rev && row.rev === legacyKeys.get(rev)))
+          cache.set(row.key, row);
       } catch {
         /* incomplete last write */
       }

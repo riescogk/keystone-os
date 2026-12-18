@@ -5,11 +5,15 @@ Run from the Keystone repository root with Node 22 LTS or 24 LTS and development
 ## Windows quick start
 
 ```powershell
-npm ci
-npm run discovery
+npm.cmd ci
+npm.cmd run discovery
 ```
 
 Paste the path of a **completed local copy** of the archive at the prompt. In Explorer, select the folder and press Ctrl+Shift+C to copy its path. Keep reports and client files outside version control. Reading files in a cloud-backed folder can cause downloads and access logs. Run only one scan per archive at a time.
+
+By default the scanner searches for folders named exactly **Client** (case insensitive) and checks documents inside them and all descendants. Select the archive year, a job, or a Client folder itself. It lists directories to locate Client folders but does not open documents outside them. If none are found it stops. Use --all-folders to include the entire selected tree.
+
+For a faster first pass run `npm.cmd run discovery -- --likely-only`. This filters filenames before opening files, including common RR, Rent Roll, T12, TT12, I&E, income, operating statement, budget and P&L labels. Nonstandard names may be missed. Omit this flag for a broader scan. Each completed run replaces the comparison baseline for the same archive and charge codes, so use consistent flags for comparisons.
 
 To supply the path directly or change the default rent codes, use
 

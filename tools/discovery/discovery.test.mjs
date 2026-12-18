@@ -43,8 +43,14 @@ function pdf() {
 test("offline scan, redaction, duplicate detection, output checks and comparison", async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "discovery-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  const folder = path.join(home, "archive", "SecretCanary");
+  const archive = path.join(home, "archive");
+  const folder = path.join(archive, "SecretCanary", "cLiEnT", "Reports");
   fs.mkdirSync(folder, { recursive: true });
+  for (const dir of ["Client Backup", "Clients", "Other"]) {
+    fs.mkdirSync(path.join(archive, dir));
+    fs.writeFileSync(path.join(archive, dir, "RR.xlsx"), "excluded");
+  }
+  fs.writeFileSync(path.join(archive, "outside.pdf"), "excluded");
   const file = (name) => path.join(folder, name);
   async function workbook(name, rows) {
     const book = new ExcelJS.Workbook();
@@ -86,7 +92,7 @@ test("offline scan, redaction, duplicate detection, output checks and comparison
   async function scan() {
     const run = spawnSync(
       process.execPath,
-      ["tools/discovery/scan.mjs", path.dirname(folder)],
+      ["tools/discovery/scan.mjs", archive],
       {
         env: { ...process.env, HOME: home, USERPROFILE: home },
         encoding: "utf8",
@@ -131,4 +137,38 @@ test("offline scan, redaction, duplicate detection, output checks and comparison
   assert.equal((await scan()).length, 6);
   assert.ok(!fs.existsSync(path.join(dir, "checkpoint.jsonl")));
   assert.deepEqual(snapshot(), before);
+});
+
+test("filename shortlist, exact Client folders and explicit wider scope", (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "discovery-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const job = path.join(home, "year", "job");
+  const client = path.join(job, "Client");
+  fs.mkdirSync(client, { recursive: true });
+  for (const name of [
+    "X_RR_2026.xls",
+    "X_T12_2026.xls",
+    "I&E.xls",
+    "Rent Roll.xls",
+    "Floor Plans.xls",
+  ])
+    fs.writeFileSync(path.join(client, name), "");
+  fs.writeFileSync(path.join(job, "RR.xls"), "");
+  function scan(root, ...args) {
+    const r = spawnSync(
+      process.execPath,
+      ["tools/discovery/scan.mjs", root, ...args],
+      {
+        env: { ...process.env, HOME: home, USERPROFILE: home },
+        encoding: "utf8",
+      },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  }
+  assert.match(scan(job, "--likely-only"), /4 candidates/);
+  assert.match(scan(client), /5 candidates/);
+  assert.match(scan(job, "--all-folders"), /6 candidates/);
+  fs.renameSync(client, path.join(job, "Clients"));
+  assert.match(scan(job), /No Client folders found/);
 });
