@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "discovery": "node tools/discovery/scan.mjs",
+    "test:discovery": "node --test tools/discovery/discovery.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",
