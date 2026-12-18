@@ -22,6 +22,7 @@ export interface RentRollUnit {
   sqft: number | string | null;
   unitCategory: string;
   residentName: string;
+  occupancy?: "occupied" | "vacant" | "model";
   marketRent: number | null;
   chargeCode: string;
   rentAmount: number;
@@ -1012,9 +1013,11 @@ function buildCategorySummary(units: RentRollUnit[]): CategorySummary[] {
       summaries.set(unit.unitCategory, summary);
     }
 
+    // Unclassified units can have different areas. Never display the first as representative.
+    if (summary.sqft !== unit.sqft) summary.sqft = null;
     summary.totalCount += 1;
 
-    const resident = unit.residentName.toUpperCase();
+    const resident = (unit.occupancy ?? unit.residentName).toUpperCase();
 
     if (resident.includes("VACANT")) {
       summary.vacantCount += 1;
