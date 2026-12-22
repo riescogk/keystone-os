@@ -1,3 +1,4 @@
+import { isHudIE, parseHudIE } from "./hudIE";
 import { getDocumentProxy } from "unpdf";
 import { isQuickBooksCMYTD, parseQuickBooksCMYTD, type QuickBooksCMYTDPage } from "./positionedQuickBooksCMYTD";
 import { extractPdfText } from "@/lib/extraction/pdfTextExtractor";
@@ -30,7 +31,7 @@ export interface PdfIEExtractionResult {
   pageCount: number;
   warnings: string[];
   additionalReports?: PdfIEAdditionalReport[];
-  sourceFormat?: "yardi-standard-ysi" | "quickbooks-cm-ytd";
+  sourceFormat?: "hud-ie" | "yardi-standard-ysi" | "quickbooks-cm-ytd";
 }
 
 function cleanLine(value: string): string {
@@ -1657,7 +1658,8 @@ export async function extractPdfIE(
   }
 
 
-  if (isQuickBooksCMYTD(extraction.pages)) {
+  const hud = isHudIE(extraction.pages);
+  if (hud || isQuickBooksCMYTD(extraction.pages)) {
     const pdf = await getDocumentProxy(new Uint8Array(input));
     try {
       const pages: QuickBooksCMYTDPage[] = [];
@@ -1673,7 +1675,7 @@ export async function extractPdfIE(
         }
         pages.push({ items });
       }
-      return parseQuickBooksCMYTD(pages);
+      return hud ? parseHudIE(pages) : parseQuickBooksCMYTD(pages);
     } finally {
       await pdf.destroy();
     }

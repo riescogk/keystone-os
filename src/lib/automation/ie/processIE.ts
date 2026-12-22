@@ -1266,7 +1266,8 @@ async function combineAnnualReports(
 
   const onlyYardiYSI = reports.every(report => report.sourceFormat === "yardi-standard-ysi");
   const onlyQuickBooksCMYTD = reports.every(report => report.sourceFormat === "quickbooks-cm-ytd");
-  const preserveSourceOrder = onlyYardiYSI || onlyQuickBooksCMYTD;
+  const onlyHud = reports.every(report => report.sourceFormat === "hud-ie");
+  const preserveSourceOrder = onlyHud || onlyYardiYSI || onlyQuickBooksCMYTD;
   if (preserveSourceOrder) reports.sort((a,b) => Number(a.years[0]) - Number(b.years[0]));
 
   const propertyName =
@@ -1323,6 +1324,30 @@ async function combineAnnualReports(
    * Do not silently accept two sources for
    * the same year.
    */
+  // Comparative HUD audits can omit zero accounts in the newer edition.
+  // Retain the earlier edition only after checking every nonzero account.
+  const sharedHudZeros = new Map<string, Set<string | null>>();
+  if (onlyHud) {
+    for (let i = periods.length - 1; i > 0; i--) {
+      const current = periods[i];
+      const previous = periods[i - 1];
+      if (previous.year !== current.year) continue;
+      const amounts = (period: typeof current) => new Map(
+        period.report.rows.map(row => [row.accountCode, row.values[period.valueIndex]] as const)
+      );
+      const a = amounts(previous);
+      const b = amounts(current);
+      for (const code of new Set([...a.keys(), ...b.keys()])) {
+        if ((a.get(code) ?? 0) !== (b.get(code) ?? 0)) {
+          throw new Error("Conflicting HUD amounts for " + current.year + " account " + code);
+        }
+      }
+      const zeros = sharedHudZeros.get(current.year) ?? new Set<string | null>();
+      for (const [code, value] of b) if (value === 0) zeros.add(code);
+      sharedHudZeros.set(current.year, zeros);
+      periods.splice(i, 1);
+    }
+  }
   const seenYears = new Set<string>();
 
   for (const period of periods) {
@@ -1413,7 +1438,7 @@ async function combineAnnualReports(
         .filter(Boolean)
     );
 
-    if (distinctCodes.size > 1) {
+    if (!onlyHud && distinctCodes.size > 1) {
       safeNameBridge.add(normalizedName);
     }
   }
@@ -1538,7 +1563,7 @@ async function combineAnnualReports(
         ?.get(mergeKey);
 
       return (
-        row?.values[period.valueIndex] ?? null
+        row?.values[period.valueIndex] ?? (sharedHudZeros.get(period.year)?.has(accountCode) ? 0 : null)
       );
     });
 
@@ -1556,6 +1581,7 @@ async function combineAnnualReports(
     propertyName,
     years,
     rows,
+    sourceFormat: onlyHud ? "hud-ie" : undefined,
   };
 }
 
@@ -2571,7 +2597,8 @@ const headers = [
   let unmatchedCount = 0;
 
   for (const row of rows) {
-  const summary = isSummaryLine(row.name);
+  const summary = isSummaryLine(row.name) ||
+    (annual?.sourceFormat === "hud-ie" && ["5060","5060 N","3247"].includes(row.accountCode ?? ""));
   const signFlipNote = getSignFlipNote(row.name);
   const shouldFlipSign = signFlipNote !== null;
 
@@ -3005,7 +3032,7 @@ switch (info.reportType) {
 
   if (groups.size === 0) {
     throw new Error(
-      "No recognized I&E workbooks were supplied."
+      warnings.join(" ") || "No recognized I&E workbooks were supplied."
     );
   }
 
